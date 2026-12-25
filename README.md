@@ -1,0 +1,159 @@
+# ShopStream
+
+End-to-end e-commerce analytics platform running entirely locally with Docker
+Compose and free, open-source tools. Built as a data-engineering portfolio
+project across 8 phases.
+
+## Stack
+
+- Postgres (source OLTP)
+- Python + Faker (generators)
+- MinIO (S3-compatible lake)
+- DuckDB (warehouse)
+- dbt with dbt-duckdb
+- Airflow (LocalExecutor)
+- PySpark
+- Redpanda + Debezium (CDC streaming)
+- Delta Lake
+- dbt tests + Great Expectations
+- Apache Superset (custom image with duckdb-engine)
+
+## Repository layout
+
+```
+shopstream/
+  docker-compose.yml      all services, Compose profiles phase1..phase8
+  .env.example            committed config template (no secrets committed)
+  Makefile                make up-phaseN / down / logs / reset
+  README.md               this file + architecture diagram
+  docs/
+    phaseN.md             per-phase build/run/verify/5-questions
+  generator/              phase 1: schema + continuous order generator
+  loadtest/               phase 1: HTAP load-test script
+  airflow/dags/           phases 3, 7
+  dbt/                    phases 3, 7
+  spark/jobs/             phases 4, 6
+  streaming/consumer/     phase 5
+  quality/ge/             phase 7
+  superset/               phase 8
+  tools/duckdb/           phases 2, 8
+```
+
+## Architecture
+
+```mermaid
+flowchart TD
+    subgraph Phase1_OLTP["Phase 1 — OLTP source"]
+        P[(Postgres 15.4)]:::db
+        G["Generator (Python + Faker)"]:::app
+        L["Load test (app queries + report)"]:::app
+    end
+
+    subgraph Phase2_DuckDB["Phase 2 — DuckDB warehouse"]
+        D[(DuckDB file)]:::db
+    end
+
+    subgraph Phase3_Orch["Phase 3 — Airflow orchestration"]
+        A["Airflow DAG (LocalExecutor)"]:::orch
+        M[("MinIO raw/ Parquet")]:::lake
+        B["dbt run + test"]:::transform
+    end
+
+    subgraph Phase4_Spark["Phase 4 — Spark clickstream"]
+        CG["Clickstream generator"]:::app
+        SP["PySpark clean / sessionize"]:::spark
+        MP[("Parquet partitioned")]:::lake
+    end
+
+    subgraph Phase5_CDC["Phase 5 — CDC streaming"]
+        PR["Postgres logical replication"]:::db
+        DB["Debezium"]:::stream
+        RP[("Redpanda")]:::stream
+        CC["CDC consumer → raw/cdc/"]:::app
+    end
+
+    subgraph Phase6_Lake["Phase 6 — Delta Lakehouse"]
+        DL[("Delta silver tables")]:::lake
+    end
+
+    subgraph Phase7_Quality["Phase 7 — Quality gates"]
+        GE["Great Expectations"]:::quality
+        DT["dbt tests + freshness"]:::quality
+    end
+
+    subgraph Phase8_Serving["Phase 8 — Superset serving"]
+        S[Superset]:::serve
+    end
+
+    G --> P
+    L --> P
+    P -.->|watermark extract| M
+    M -.->|staging| B
+    B -.->|gold| D
+    D -.->|read-only| S
+    PR --> DB --> RP --> CC --> M
+    CG --> SP --> MP
+    MP -.-> DL
+    DL -.-> D
+
+    classDef db fill:#e1f5e1,stroke:#2e7d32
+    classDef app fill:#e3f2fd,stroke:#1565c0
+    classDef lake fill:#fff3e0,stroke:#ef6c00
+    classDef orch fill:#f3e5f5,stroke:#7b1fa2
+    classDef transform fill:#e8f5e9,stroke:#388e3c
+    classDef spark fill:#ffebee,stroke:#c62828
+    classDef stream fill:#fce4ec,stroke:#ad1457
+    classDef quality fill:#ede7f6,stroke:#5e35b1
+    classDef serve fill:#e0f7fa,stroke:#00838f
+```
+
+## Profiles
+
+Every service carries a Compose profile (`phase1` ... `phase8`), so only the
+containers a phase needs are started:
+
+| Phase | Services | Approx. memory |
+|---|---|---|
+| 1 Foundations | postgres, generator, loadtest | ~2 GB |
+| 2 Modeling | postgres, duckdb | ~2 GB |
+| 3 Orchestration | postgres, minio, airflow | ~4 GB |
+| 4 Spark | minio, spark-master, spark-worker | ~4 GB |
+| 5 Streaming | postgres, redpanda, debezium, minio, cdc-consumer | ~5 GB |
+| 6 Lakehouse | minio, spark-master, spark-worker | ~4 GB |
+| 7 Quality | postgres, minio, airflow, great-expectations | ~4 GB |
+| 8 Serving | duckdb, superset | ~2 GB |
+
+Total single-phase usage stays well under the 12 GB cap. No phase runs all
+services at once.
+
+## Getting started
+
+```bash
+# copy the env template (never commit .env)
+cp .env.example .env
+
+# Phase 1
+make up-phase1
+make logs generator   # watch inserts
+make logs loadtest    # watch latency before/during report
+make down             # teardown + wipe volumes
+
+# Later phases (implemented incrementally)
+# make up-phase2
+# ...
+# make down
+```
+
+## Verification per phase
+
+Each phase has `docs/phaseN.md` with: what was built, how to run it, how to
+verify it, and 5 questions you should be able to answer about it.
+
+## Working rules
+
+- One phase at a time; one commit per phase on `dev`/feature branches, never
+  `main`.
+- Pin every image tag and package version — never `:latest`.
+- Config through `.env` with committed `.env.example`; no secrets in git.
+- Healthchecks + `depends_on: condition: service_healthy` for startup order.
+- Free and open-source only.
