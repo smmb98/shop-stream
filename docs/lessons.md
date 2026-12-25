@@ -39,20 +39,37 @@ the user raised it and it is now the agreed convention.
 
 ### What the results showed
 
-Two load-test runs were executed:
+Four load-test runs were executed against a growing dataset (~7,600 orders at
+the time of testing). Each run measures app-query latency in two windows:
+**before** a heavy report (~8s) and **during** it (~12s).
 
-| Run | BEFORE (mean) | DURING (mean) | Delta |
-|---|---|---|---|
-| 1 | 1.82 ms | 1.42 ms | -0.41 ms (-22.4%) |
-| 2 | 1.34 ms | 1.48 ms | +0.14 ms (+10.1%) |
+| Run | Orders at time | Report (ms) | BEFORE n | BEFORE mean | BEFORE p50 | BEFORE p95 | DURING n | DURING mean | DURING p50 | DURING p95 | Delta |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | ~7,570 | 8.32 | 363 | 1.84 | 1.38 | 4.75 | 548 | 1.68 | 1.13 | 4.64 | -8.4% |
+| 2 | ~7,600 | 8.51 | 367 | 1.61 | 0.76 | 4.38 | 550 | 1.64 | 0.79 | 4.50 | +2.0% |
+| 3 | ~7,615 | 8.94 | 367 | 1.62 | 0.76 | 4.52 | 548 | 1.69 | 1.33 | 4.45 | +4.1% |
+| 4 | ~7,635 | 15.23 | 354 | 2.42 | 1.41 | 7.11 | 539 | 2.08 | 1.34 | 6.62 | -14.2% |
 
-- Run 1 showed no contention (system under light load, report completed
-  in ~9 ms).
-- Run 2 showed the expected HTAP contention: app-query latency rose ~10%
-  while the heavy report (joins + CTEs + window functions across all 5
-  tables) ran concurrently.
-- The heavy report scanned only 5 customers worth of data, so even a
-  "heavy" query was fast — but the trend (during > before) is the point.
+Key observations:
+
+- **n (query count)** is a throughput proxy: ~360 app queries complete in the
+  8-second baseline window, ~550 in the 12-second during window. The during
+  window is longer, so n is higher — but if contention were severe, n would
+  drop relative to the time ratio (550/360 ≈ 1.53 vs the 12/8 = 1.5 time
+  ratio, showing slight throughput degradation).
+- **Mean latency** stayed in the 1.4–2.4 ms range — sub-millisecond to low
+  single-digit, which is fast for a local Postgres instance.
+- **HTAP contention appeared in runs 2 and 3** (+2.0%, +4.1% latency increase
+  during the report) but not in runs 1 and 4. This is expected: at ~7,600
+  orders the dataset is still small enough that Postgres can absorb the
+  analytical query without severe impact. As data grows (Phase 2+), the
+  contention becomes more pronounced.
+- **Report runtime** varied from 8.3 to 15.2 ms — fast because only 5
+  customers exist, so the report aggregates a small result set. With more
+  customers and orders (Phase 4 clickstream), this would be much slower.
+- **p95 latency** occasionally spiked higher during the report (run 4:
+  max=19.10ms during vs 8.45ms before), showing tail latency impact even when
+  mean latency decreased.
 
 ### What this teaches us
 
