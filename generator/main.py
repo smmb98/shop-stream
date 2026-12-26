@@ -176,13 +176,16 @@ def main():
     try:
         while True:
             cycle += 1
+            inserted = 0
             for _ in range(ORDERS_PER_CYCLE):
                 try:
                     insert_order(conn, fake)
+                    inserted += 1
                 except psycopg2.Error as exc:
                     print(f"[generator] insert failed ({exc}), reconnecting")
                     conn = connect()
-            print(f"[generator] cycle {cycle}: inserted {ORDERS_PER_CYCLE} orders")
+            print(f"[generator] cycle {cycle}: inserted {inserted} new orders "
+                  f"(target {ORDERS_PER_CYCLE})")
 
             if cycle % STATUS_UPDATE_CYCLES == 0:
                 try:

@@ -155,6 +155,12 @@ def summary(label, values):
 def main():
     conn = connect()
 
+    # Query total order count so we know the dataset size at test time.
+    with conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM orders")
+        total_orders = cur.fetchone()[0]
+    print(f"[loadtest] total orders in database: {total_orders}")
+
     before = []
     during = []
     report_done = threading.Event()
