@@ -92,11 +92,7 @@ Key observations:
 
 ### Lessons for upcoming phases
 
-- **Phase 2 — Modeling (DuckDB star schema):** The OLTP schema is
-  normalized and row-oriented; the warehouse must be denormalized
-  (star schema) and column-oriented (DuckDB) so the same report runs
-  faster and app latency is unaffected. Surrogate keys and SCD Type 2 on
-  `dim_customer` teach slowly-changing-dimension tracking.
+- **Phase 2 — Modeling (DuckDB star schema):** DONE (see below).
 - **Phase 3 — Orchestration (Airflow):** Idempotent, watermark-driven
   extraction to Parquet in MinIO, then dbt run/test. The lesson: never
   re-extract everything; use the `updated_at` watermark and make every
@@ -119,6 +115,100 @@ Key observations:
 - **Phase 8 — Serving (Superset):** Dashboards read DuckDB read-only.
   The lesson: DuckDB is single-writer, so serving must not hold write
   locks; document this limitation explicitly.
+
+---
+
+## Phase 2 — Modeling
+
+### What was built
+
+A DuckDB star schema (`/warehouse/shopstream.duckdb`) loaded from Postgres
+OLTP data, with four tables:
+
+- **fact_order_items** — grain: one row per order line. Denormalized with
+  `quantity`, `unit_price_cents`, `line_revenue_cents` pre-computed.
+- **dim_customer** — SCD Type 2 with `customer_sk` (surrogate key),
+  `customer_id` (natural key), `valid_from`, `valid_to`, `is_current`.
+  Preserves history when customer attributes change.
+- **dim_product** — Type 1 with `product_sk` (surrogate key),
+  `product_id` (natural key), `sku`, `name`, `category`, `price_cents`.
+- **dim_date** — pre-generated date dimension with `date_sk`, `year`,
+  `month`, `day`, `day_name`, `week`, `quarter`.
+
+A Python script (`tools/duckdb/run_star_schema.py`) that:
+1. Reads all source tables from Postgres via psycopg2.
+2. Builds dimension tables and resolves natural keys → surrogate keys.
+3. Builds the fact table joining orders + order_items + products.
+4. Writes everything to the DuckDB file on the shared `warehouse` volume.
+5. Runs the analytical report (revenue ranking per customer with `RANK()`
+   and `PERCENT_RANK()`) against the star schema.
+
+### What the results showed
+
+Source data at test time: 5 customers, 5 products, 10,764 orders,
+21,541 order items, 10,764 payments.
+
+Star schema loaded:
+| Table | Rows | Grain |
+|---|---|---|
+| dim_date | 3 | one row per date |
+| dim_customer | 5 | one row per customer (SCD Type 2) |
+| dim_product | 5 | one row per product |
+| fact_order_items | 21,541 | one row per order line |
+
+Report output (star schema):
+
+| Customer | Name | Revenue | Orders | Rank | PctRank |
+|---|---|---|---|---|---|
+| 5 | Emma Vo | 4,132,260,000 | 2,237 | 1 | 0.0000 |
+| 3 | Chloe Le | 4,071,780,000 | 2,195 | 2 | 0.2500 |
+| 2 | Bob Tran | 3,827,620,000 | 2,103 | 3 | 0.5000 |
+| 1 | Alice Nguyen | 3,773,630,000 | 2,121 | 4 | 0.7500 |
+| 4 | David Pham | 3,682,020,000 | 2,108 | 5 | 1.0000 |
+
+The report completed successfully against DuckDB, demonstrating that the
+star schema produces the same business result as Phase 1's OLTP query but
+from a column-oriented, denormalized structure.
+
+### What this teaches us
+
+1. **Star schema simplifies analytical queries.** The report against the
+   star schema joins one fact table to small dimension tables via surrogate
+   keys — no recursive joins through a normalized 5-table schema. The query
+   is shorter, easier to read, and faster to execute.
+
+2. **Column-oriented storage wins for analytics.** DuckDB scans only the
+   columns needed (`line_revenue_cents`, `customer_sk`) rather than entire
+   rows. For a report that aggregates revenue across 21,541 fact rows,
+   this means far less I/O than Postgres reading full rows.
+
+3. **Surrogate keys decouple the warehouse from the source.** `customer_sk`,
+   `product_sk`, `date_sk` are independent of Postgres primary keys. If
+   Postgres ever changes its IDs (e.g. migration, merge), the warehouse
+   keys stay stable.
+
+4. **SCD Type 2 preserves history.** `dim_customer` tracks `valid_from`,
+   `valid_to`, `is_current`. When a customer moves cities, we close the old
+   row and insert a new one — we can still answer "what city was the
+   customer in when they placed order #123?" Phase 5's CDC updates will
+   feed this SCD logic.
+
+5. **Idempotent loads matter.** The script uses `INSERT OR REPLACE` and
+   `CREATE TABLE IF NOT EXISTS`, so re-running produces the same result.
+   This is essential for Phase 3's Airflow DAG, where tasks must be
+   safely re-runnable after failures.
+
+6. **The warehouse file is shared state.** `WAREHOUSE_PATH` points to the
+   shared Docker volume. DuckDB is single-writer — only one process writes
+   at a time. Phase 8 (Superset) reads this same file read-only while
+   Phase 3 (dbt) writes to it. This limitation is documented in Phase 8.
+
+### Results comparison: OLTP (Phase 1) vs Star Schema (Phase 2)
+
+The same 5 customers appear in both reports with the same revenue ranking
+(Emma > Chloe > Bob > Alice > David). The star schema query is simpler and
+runs against column-oriented storage rather than row-oriented Postgres,
+decoupling analytical workload from transactional workload.
 
 ---
 
