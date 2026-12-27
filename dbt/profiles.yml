@@ -1,0 +1,7 @@
+shopstream:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: /warehouse/shopstream.duckdb
+      threads: 1

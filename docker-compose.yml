@@ -99,15 +99,33 @@ services:
   # Airflow — LocalExecutor orchestration (phases 3, 7)
   ###############################################################################
   airflow:
-    image: apache/airflow:2.7.3
+    build:
+      context: ./airflow
+      dockerfile: Dockerfile
     profiles: [phase3, phase7]
+    user: root
+    entrypoint: ["bash", "-c"]
+    command: >
+      airflow db migrate &&
+      exec airflow scheduler
     environment:
       AIRFLOW__CORE__EXECUTOR: LocalExecutor
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: sqlite:////airflow/airflow.db
-      AIRFLOW_UID: "50000"
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      WAREHOUSE_PATH: ${WAREHOUSE_PATH}
     volumes:
       - ./airflow/dags:/opt/airflow/dags:ro
-      - warehouse:/warehouse
+      - ./dbt:/dbt:rw
+      - warehouse:/warehouse:rw
       - airflow-logs:/opt/airflow/logs
     depends_on:
       postgres:
