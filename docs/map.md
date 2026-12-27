@@ -33,7 +33,12 @@ shopstream/
     infra-log.md          compose structure, images, volumes, verification
     map.md                task → files index
     phase1.md             phase 1 build/run/verify/5 questions
-    lessons/              per-phase lessons learned
+    phase2.md             phase 2 build/run/verify/5 questions
+    lessons/              beginner-friendly teaching lessons
+      00-start-here.md    what ShopStream is, problem, diagram, reading order
+      01-foundations.md   phase 1 lesson (HTAP, latency, throughput, p50/p95)
+      02-modeling.md      phase 2 lesson (star schema, surrogate key, SCD2)
+      glossary.md         every technical term in plain sentences
   generator/              phase 1: schema + continuous order generator
   loadtest/               phase 1: HTAP load-test script
   airflow/dags/           phases 3, 7 (not implemented)
@@ -46,6 +51,6 @@ shopstream/
 ```
 
 ## Phases status
-- phase1: complete (docs/phase1.md present)
-- phase2: complete (implementation in tools/duckdb; docs/phase2.md present)
+- phase1: complete (docs/phase1.md present; docs/lessons/01-foundations.md present)
+- phase2: complete (implementation in tools/duckdb; docs/phase2.md present; docs/lessons/02-modeling.md present)
 - phase3–phase8: not started (directories referenced in compose/README but empty)

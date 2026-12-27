@@ -36,3 +36,4 @@ After each phase completes, keep the following docs fresh:
 | Compose structure, images, volumes, healthchecks | docs/infra-log.md |
 | Which file? / task → files index | docs/map.md |
 | Phase build/run/verify/5 questions | docs/phaseN.md |
+| Beginner-friendly teaching lessons | docs/lessons/ (00-start-here.md, phase N files, glossary.md) |
