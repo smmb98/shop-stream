@@ -15,7 +15,7 @@
 | Phase 3 Orchestration — dbt | `dbt/dbt_project.yml`, `dbt/profiles.yml`,
   `dbt/models/staging/stg_orders.sql`, `dbt/models/staging/sources.yml`,
   `dbt/models/staging/schema.yml`, `dbt/models/marts/fct_order_revenue.sql` |
-| Phase 3 Orchestration — docs | `docs/phase3.md` |
+| Phase 3 Orchestration — docs | `docs/phase3.md`, `docs/lessons/03-orchestration.md` |
 | Repo skeleton — compose, profiles, services | `docker-compose.yml` |
 | Repo skeleton — config | `.env.example`, `.env` (gitignored), `.gitignore` |
 | Repo skeleton — targets | `Makefile` |
@@ -39,10 +39,12 @@ shopstream/
     map.md                task → files index
     phase1.md             phase 1 build/run/verify/5 questions
     phase2.md             phase 2 build/run/verify/5 questions
-    lessons/              beginner-friendly teaching lessons
+    phase3.md             phase 3 build/run/verify/5 questions
+    lessons/
       00-start-here.md    what ShopStream is, problem, diagram, reading order
       01-foundations.md   phase 1 lesson (HTAP, latency, throughput, p50/p95)
       02-modeling.md      phase 2 lesson (star schema, surrogate key, SCD2)
+      03-orchestration.md phase 3 lesson (watermark, Airflow, dbt)
       glossary.md         every technical term in plain sentences
   generator/              phase 1: schema + continuous order generator
   loadtest/               phase 1: HTAP load-test script
