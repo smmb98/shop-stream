@@ -171,6 +171,29 @@ docker compose --profile phase2 run --rm duckdb
 docker compose --profile phase2 down -v
 ```
 
+### Phase 3 (Airflow orchestration)
+
+```bash
+# 1. Create .env from the committed template
+cp .env.example .env
+
+# 2. Start Phase 3 (postgres + minio + airflow), detached
+docker compose --profile phase3 up -d
+
+# 3. Watch Airflow migrate the metadata DB and start the scheduler
+docker compose --profile phase3 logs -f airflow
+
+# 4. Trigger the DAG (from another shell)
+docker compose --profile phase3 exec airflow \
+  airflow dags trigger --dag-id shopstream_orders_pipeline
+
+# 5. Watch the DAG run (extract -> stage -> dbt run -> dbt test)
+docker compose --profile phase3 logs -f airflow
+
+# 6. Teardown + wipe volumes (clean slate)
+docker compose --profile phase3 down -v
+```
+
 ### Every phase (N = 1..8)
 
 ```bash
