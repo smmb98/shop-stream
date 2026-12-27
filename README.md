@@ -128,20 +128,67 @@ services at once.
 
 ## Getting started
 
+All commands below use **only `docker compose`** (no `make` required — the
+Makefile is optional convenience wrappers around the same commands).
+
 ```bash
-# copy the env template (never commit .env)
+# 1. Create .env from the committed template (never commit .env)
 cp .env.example .env
 
-# Phase 1
-make up-phase1
-make logs generator   # watch inserts
-make logs loadtest    # watch latency before/during report
-make down             # teardown + wipe volumes
+# 2. Start Phase 1 (postgres + generator + loadtest), detached
+docker compose --profile phase1 up -d
 
-# Later phases (implemented incrementally)
-# make up-phase2
-# ...
-# make down
+# 3. Watch the generator insert orders and update statuses
+docker compose --profile phase1 logs -f generator
+
+# 4. In another terminal: run the load test (prints before/during latency)
+docker compose --profile phase1 run --rm loadtest
+
+# 5. Check container status
+docker compose --profile phase1 ps
+
+# 6. Query data from the host (needs psql, or use the container)
+docker compose exec postgres psql -U shopstream -d oltp \
+  -c "SELECT count(*) FROM orders; SELECT status, count(*) FROM orders GROUP BY status;"
+
+# 7. Tear down (stop, remove containers, keep volumes)
+docker compose --profile phase1 down
+
+# 8. Tear down and wipe all data
+docker compose --profile phase1 down -v
+```
+
+### Phase 2 (DuckDB star schema)
+
+```bash
+# Start Phase 2 (postgres for data source + duckdb worker)
+docker compose --profile phase2 up -d
+
+# Build the star schema and run the report (exits after printing results)
+docker compose --profile phase2 run --rm duckdb
+
+# Tear down
+docker compose --profile phase2 down -v
+```
+
+### Every phase (N = 1..8)
+
+```bash
+docker compose --profile phaseN up -d      # start services for phase N
+docker compose --profile phaseN logs -f    # stream logs
+docker compose --profile phaseN run --rm <service>   # run a one-shot job
+docker compose --profile phaseN down -v    # teardown + wipe volumes
+```
+
+### Optional Makefile convenience
+
+If GNU `make` is installed, these are shortcuts for the same commands:
+
+```bash
+make up-phase1      # == docker compose --profile phase1 up -d
+make logs generator # == docker compose --profile phase1 logs -f generator
+make down           # == docker compose down -v --remove-orphans
+make reset          # == make down
 ```
 
 ## Verification per phase

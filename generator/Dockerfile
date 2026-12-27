@@ -13,4 +13,4 @@ RUN pip install --no-cache-dir \
 COPY main.py /app/main.py
 
 # Run the generator as PID 1. It loops forever until the container stops.
-CMD ["python", "/app/main.py"]
+CMD ["python", "-u", "/app/main.py"]
