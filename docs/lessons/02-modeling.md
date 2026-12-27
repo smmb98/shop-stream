@@ -37,9 +37,18 @@ First output line: "[phase2] starting DuckDB star schema build".
 
 ## 6. Results
 
-From a provided run: source data was 5 customers, 5 products, 2,269,140 orders,
-4,539,288 order items, 2,271,440 payments. Report timing was not included in
-the provided output, so no comparison numbers are recorded here.
+Run against 2,589,940 orders (5,178,129 order items). Star schema row counts:
+- dim_date: 4 rows
+- dim_customer: 5 rows
+- dim_product: 5 rows
+- fact_order_items: 5,178,129 rows
+
+Report (revenue ranking per customer):
+- David Pham: 953,512,900,000 revenue, 519,431 orders, rank 1
+- Bob Tran: 948,671,980,000, 517,403, rank 2
+- Emma Vo: 948,504,120,000, 517,536, rank 3
+- Alice Nguyen: 948,261,610,000, 518,506, rank 4
+- Chloe Le: 944,226,200,000, 517,064, rank 5
 
 ## 7. What we learned
 
