@@ -35,9 +35,23 @@
 - Warehouse file at `WAREHOUSE_PATH=/warehouse/shopstream.duckdb` on shared
   volume. DuckDB is single-writer.
 
+### Phase 3 — Orchestration (complete)
+- Committed on branch `phase3-orchestration` (commit `e195f4b`).
+- Airflow 2.7.3 (LocalExecutor) DAG `shopstream_orders_pipeline`:
+  - `extract` — incremental Postgres `orders` extract by `updated_at` watermark
+    (stored in `etl_watermark` in DuckDB warehouse), write Parquet to MinIO
+    `raw/orders/dt=YYYYMMDD/orders.parquet`, advance watermark.
+  - `stage` — download Parquet from MinIO, load DuckDB `staging_orders`
+    (`CREATE OR REPLACE TABLE ... read_parquet`).
+  - `dbt run` — build `stg_orders` + `fct_order_revenue` (dbt-duckdb 1.6.0).
+  - `dbt test` — 7 schema/data tests (unique/not_null/accepted_values), all pass.
+- Tasks chained linearly to respect DuckDB single-writer.
+- Airflow image built from `./airflow` with pinned deps (duckdb==1.0.0,
+  dbt-core/dbt-duckdb==1.6.0, minio, pandas, pyarrow).
+- Offline-verified against running Postgres (2.59M orders) + DuckDB warehouse:
+  extract 454,065 orders → staging_orders → dbt run OK → dbt test PASS=7.
+
 ### Remaining (not started)
-- Phase 3 Orchestration — Airflow DAG: incremental extract by updated_at
-  watermark → Parquet in MinIO raw/ → DuckDB staging → dbt run → dbt test.
 - Phase 4 Spark — clickstream generator (5–20M events), PySpark clean/dedup/
   sessionize → Parquet partitioned by event_date.
 - Phase 5 Streaming — Postgres logical replication, Debezium → Redpanda, Python

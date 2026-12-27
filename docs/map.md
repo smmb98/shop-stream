@@ -10,10 +10,15 @@
 | Phase 1 Foundations — docs | `docs/phase1.md`, `docs/lessons/01-foundations.md` |
 | Phase 2 Modeling — DuckDB star schema | `tools/duckdb/run_star_schema.py`, `tools/duckdb/Dockerfile`, `tools/duckdb/requirements.txt` |
 | Phase 2 Modeling — docs | `docs/phase2.md`, `docs/lessons/02-modeling.md` (untracked), `README.md` |
+| Phase 3 Orchestration — Airflow DAG | `airflow/Dockerfile`, `airflow/requirements.txt`,
+  `airflow/dags/shopstream_orders.py`, `docker-compose.yml` (airflow service) |
+| Phase 3 Orchestration — dbt | `dbt/dbt_project.yml`, `dbt/profiles.yml`,
+  `dbt/models/staging/stg_orders.sql`, `dbt/models/staging/sources.yml`,
+  `dbt/models/staging/schema.yml`, `dbt/models/marts/fct_order_revenue.sql` |
+| Phase 3 Orchestration — docs | `docs/phase3.md` |
 | Repo skeleton — compose, profiles, services | `docker-compose.yml` |
 | Repo skeleton — config | `.env.example`, `.env` (gitignored), `.gitignore` |
 | Repo skeleton — targets | `Makefile` |
-| Repo skeleton — overview + diagram | `README.md` |
 | Repo docs — context | `docs/context.md` |
 | Repo docs — phase log | `docs/history.md` |
 | Repo docs — infrastructure log | `docs/infra-log.md` |
@@ -41,8 +46,8 @@ shopstream/
       glossary.md         every technical term in plain sentences
   generator/              phase 1: schema + continuous order generator
   loadtest/               phase 1: HTAP load-test script
-  airflow/dags/           phases 3, 7 (not implemented)
-  dbt/                    phases 3, 7 (not implemented)
+  airflow/dags/           phase 3 (implemented), phase 7 (pending)
+  dbt/                    phase 3 (implemented), phase 7 (pending)
   spark/jobs/             phases 4, 6 (not implemented)
   streaming/consumer/     phase 5 (not implemented)
   quality/ge/             phase 7 (not implemented)
@@ -53,4 +58,5 @@ shopstream/
 ## Phases status
 - phase1: complete (docs/phase1.md present; docs/lessons/01-foundations.md present)
 - phase2: complete (implementation in tools/duckdb; docs/phase2.md present; docs/lessons/02-modeling.md present)
-- phase3–phase8: not started (directories referenced in compose/README but empty)
+- phase3: complete (implementation in airflow/ + dbt/; docs/phase3.md present; committed on phase3-orchestration)
+- phase4–phase8: not started (directories referenced in compose/README but empty)

@@ -12,11 +12,12 @@ portfolio project across 8 phases.
 - Phase 2 (Modeling): complete — DuckDB star schema (fact_order_items,
   dim_customer SCD Type 2, dim_product, dim_date with surrogate keys) built from
   Postgres source, report re-run against the star schema.
-- Phases 3–8: not started.
+- Phase 3 (Orchestration): complete — Airflow DAG: incremental extract by
+  updated_at watermark → Parquet in MinIO raw/ → DuckDB staging → dbt run → dbt test.
+- Phases 4–8: not started.
 
 ## Branch
-Working on `phase2-modeling`. Phases 1 and 2 are committed. Never commit to
-`main`; use feature/dev branches, one commit per phase.
+Working on `phase3-orchestration`. Phases 1–2 are committed on `phase1-foundations` / `phase2-modeling`. Phase 3 committed on `phase3-orchestration`. Never commit to `main`; use feature/dev branches, one commit per phase.
 
 ## Stack (pinned, no :latest, free & open-source only)
 - Postgres 15.4 (OLTP source)
