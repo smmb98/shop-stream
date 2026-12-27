@@ -211,13 +211,14 @@ def build_fact_order_items(orders, order_items, customer_sk_map, product_sk_map,
     Denormalized fields stored directly on the fact for fast querying:
       quantity, unit_price_cents, line_revenue_cents
     """
+    order_map = {o[0]: o for o in orders}
     rows = []
     fact_sk = 1
     for oi in order_items:
         order_item_id, order_id, product_id, quantity, unit_price_cents = oi
 
         # Find the parent order
-        order = next((o for o in orders if o[0] == order_id), None)
+        order = order_map.get(order_id)
         if order is None:
             continue  # orphan line item; skip
 
