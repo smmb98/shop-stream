@@ -118,7 +118,6 @@ def extract_orders(**context):
 
     if df.empty:
         print(f"[phase3] extract: no new orders since watermark={watermark}", flush=True)
-        ti.xcom_push(key="row_count", value=0)
         ti.xcom_push(key="object_name", value=None)
         return
 
@@ -150,7 +149,6 @@ def extract_orders(**context):
         f"s3://{MINIO_BUCKET}/{object_name}; watermark -> {df['updated_at'].max()}",
         flush=True,
     )
-    ti.xcom_push(key="row_count", value=len(df))
     ti.xcom_push(key="object_name", value=object_name)
 
 
