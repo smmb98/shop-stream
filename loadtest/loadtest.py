@@ -9,17 +9,15 @@ Why this exists:
 
 What it does:
   1. Waits for Postgres to be ready.
-  2. Runs app-style queries in a loop for ~8s and records per-query latency
+  2. Runs EXPLAIN ANALYZE on every app query.
+  3. Warms up for 10s.
+  4. Runs app-style queries in a loop for 60s and records per-query latency
      (this is the "before" baseline).
-  3. Starts the heavy report in a background thread.
-  4. Continues running app queries for ~12s while the report runs
+  5. Starts the heavy report in a background loop on its own connection.
+  6. Continues running app queries for 60s while the report runs
      (this is the "during" measurement).
-  5. Waits for the report to finish, prints its latency, then prints a summary
-     comparing mean/p50/p95 app latency before vs during.
-
-The heavy report uses joins across all 5 tables, CTEs, and window functions
-(RANK, PERCENT_RANK) -- the same shape as Phase 2's star-schema report so the
-comparison across phases is meaningful.
+  7. Stops the report, prints its run count and mean latency, then prints a
+     summary comparing per-query-type p50/p95 and requests/sec before vs during.
 """
 
 import os
@@ -37,8 +35,6 @@ PGUSER = os.getenv("PGUSER", "shopstream")
 PGPASSWORD = os.getenv("PGPASSWORD", "shopstream")
 PGDATABASE = os.getenv("PGDATABASE", "oltp")
 
-# Heavy analytical report: revenue ranking per customer with window functions.
-# Mirrors the Phase 2 star-schema report for an apples-to-apples comparison.
 REPORT_SQL = """
 WITH order_revenue AS (
     SELECT
@@ -73,20 +69,19 @@ ORDER BY revenue_rank
 LIMIT 100;
 """
 
-# App-style queries: point lookups and small aggregations that a real frontend
-# would issue. Each is fast (index-supported) and representative of OLTP load.
+# App-style queries: each is (name, sql). Params are generated per query below.
 APP_QUERIES = [
-    "SELECT order_id, status, total_cents FROM orders WHERE order_id = %s",
-    "SELECT COUNT(*) FROM orders WHERE customer_id = %s",
-    "SELECT status, COUNT(*) FROM orders GROUP BY status",
-    """
+    ("order_lookup", "SELECT order_id, status, total_cents FROM orders WHERE order_id = %s"),
+    ("customer_order_count", "SELECT COUNT(*) FROM orders WHERE customer_id = %s"),
+    ("status_mix", "SELECT status, COUNT(*) FROM orders GROUP BY status"),
+    ("product_revenue", """
     SELECT p.name, SUM(oi.quantity * oi.unit_price_cents) AS revenue_cents
     FROM order_items oi
     JOIN products p ON p.product_id = oi.product_id
     GROUP BY p.product_id, p.name
     ORDER BY revenue_cents DESC
     LIMIT 10
-    """,
+    """),
 ]
 
 
@@ -105,110 +100,134 @@ def connect():
             time.sleep(2)
 
 
-def run_app_queries(conn, duration_s, results):
-    """Run app queries in a loop for duration_s, appending per-query latency (ms)."""
-    end = time.time() + duration_s
+def params_for(name):
     rng = random.Random()
-    with conn.cursor() as cur:
-        while time.time() < end:
-            # Pick a random order id that likely exists (1..1000).
-            order_id = rng.randint(1, 1000)
-            query = rng.choice(APP_QUERIES)
-            start = time.perf_counter()
-            try:
-                cur.execute(query, (order_id,))
-                cur.fetchall()
-            except psycopg2.Error:
-                pass  # order may not exist yet; still counts as a query attempt
-            latency_ms = (time.perf_counter() - start) * 1000
-            results.append(latency_ms)
-            time.sleep(0.02)  # ~50 app queries/second, gentle load
+    if name == "order_lookup":
+        return (rng.randint(1, 1000),)
+    if name == "customer_order_count":
+        return (rng.randint(1, 5),)
+    return None
 
 
-def run_report(conn):
-    """Run the heavy report once and return (row_count, latency_ms)."""
-    with conn.cursor() as cur:
+def explain_app_queries(conn):
+    """Run EXPLAIN ANALYZE for every app query and print the plan."""
+    print("\n=== EXPLAIN ANALYZE (app queries) ===")
+    for name, sql in APP_QUERIES:
+        p = params_for(name)
+        with conn.cursor() as cur:
+            cur.execute("EXPLAIN ANALYZE " + sql, p) if p else cur.execute("EXPLAIN ANALYZE " + sql)
+            plan = "\n".join(r[0] for r in cur.fetchall())
+        print(f"\n-- {name} --\n{plan}")
+
+
+def run_app_queries(conn, duration_s, latencies, counts):
+    """Run app queries in a loop for duration_s, recording per-query latency (ms)."""
+    end = time.time() + duration_s
+    while time.time() < end:
+        name, sql = random.choice(APP_QUERIES)
+        p = params_for(name)
         start = time.perf_counter()
-        cur.execute(REPORT_SQL)
-        rows = cur.fetchall()
+        try:
+            with conn.cursor() as cur:
+                if p:
+                    cur.execute(sql, p)
+                else:
+                    cur.execute(sql)
+                cur.fetchall()
+        except psycopg2.Error:
+            pass  # order may not exist yet; still counts as a query attempt
         latency_ms = (time.perf_counter() - start) * 1000
-    return len(rows), latency_ms
+        latencies.append((name, latency_ms))
+        counts[name] = counts.get(name, 0) + 1
+
+
+def run_report_loop(conn, stop_event, result):
+    """Run the heavy report repeatedly on its own connection until stop_event."""
+    latencies = []
+    rows_last = 0
+    with conn.cursor() as cur:
+        while not stop_event.is_set():
+            start = time.perf_counter()
+            cur.execute(REPORT_SQL)
+            rows = cur.fetchall()
+            latencies.append((time.perf_counter() - start) * 1000)
+            rows_last = len(rows)
+    result["count"] = len(latencies)
+    result["rows"] = rows_last
+    result["mean_ms"] = statistics.mean(latencies) if latencies else 0.0
 
 
 def pct(values, p):
     if not values:
         return 0.0
-    return statistics.quantiles(values, n=100)[p - 1] if len(values) >= 2 else values[0]
+    if len(values) < 2:
+        return values[0]
+    return statistics.quantiles(values, n=100)[p - 1]
 
 
-def summary(label, values):
-    if not values:
-        print(f"{label}: no samples")
-        return
-    print(f"{label}: n={len(values)} "
-          f"mean={statistics.mean(values):.2f}ms "
-          f"p50={pct(values, 50):.2f}ms "
-          f"p95={pct(values, 95):.2f}ms "
-          f"max={max(values):.2f}ms")
+def summarize(label, latencies, duration_s):
+    print(f"\n=== {label}: {duration_s}s ===")
+    by_type = {}
+    for name, ms in latencies:
+        by_type.setdefault(name, []).append(ms)
+    total = len(latencies)
+    print(f"requests: {total}  rps: {total / duration_s:.2f}")
+    for name, vals in by_type.items():
+        print(f"  {name}: n={len(vals)} rps={len(vals)/duration_s:.2f} "
+              f"p50={pct(vals, 50):.2f}ms p95={pct(vals, 95):.2f}ms "
+              f"mean={statistics.mean(vals):.2f}ms")
 
 
 def main():
     conn = connect()
 
-    # Query total order count so we know the dataset size at test time.
     with conn.cursor() as cur:
         cur.execute("SELECT count(*) FROM orders")
         total_orders = cur.fetchone()[0]
     print(f"[loadtest] total orders in database: {total_orders}")
 
-    before = []
-    during = []
-    report_done = threading.Event()
-    report_result = {}
+    explain_app_queries(conn)
 
-    # Phase A: baseline app queries (~8s).
-    print("[loadtest] baseline app queries (~8s) before report...")
-    t = threading.Thread(target=run_app_queries, args=(conn, 8, before), daemon=True)
+    # Warm-up: 10s, discarded.
+    print("\n[loadtest] warm-up (10s)...")
+    warm_latencies = []
+    warm_counts = {}
+    run_app_queries(conn, 10, warm_latencies, warm_counts)
+
+    before_latencies = []
+    before_counts = {}
+    print("\n[loadtest] baseline app queries (60s) before report...")
+    t = threading.Thread(target=run_app_queries, args=(conn, 60, before_latencies, before_counts), daemon=True)
     t.start()
     t.join()
 
-    # Phase B: start the heavy report in background, keep app queries going.
-    print("[loadtest] starting heavy report in background...")
-    report_thread = threading.Thread(
-        target=lambda: report_result.__setitem__(
-            "res", run_report(conn)
-        ) or report_done.set(),
-        daemon=True,
-    )
+    # Report on its own connection.
+    report_conn = connect()
+    report_stop = threading.Event()
+    report_result = {}
+    report_thread = threading.Thread(target=run_report_loop, args=(report_conn, report_stop, report_result), daemon=True)
     report_thread.start()
 
-    print("[loadtest] app queries during report (~12s)...")
-    t = threading.Thread(target=run_app_queries, args=(conn, 12, during), daemon=True)
+    during_latencies = []
+    during_counts = {}
+    print("\n[loadtest] app queries during report (60s)...")
+    t = threading.Thread(target=run_app_queries, args=(conn, 60, during_latencies, during_counts), daemon=True)
     t.start()
     t.join()
+
+    report_stop.set()
     report_thread.join()
+    report_conn.close()
 
-    row_count, report_latency = report_result.get("res", (0, 0.0))
-    print(f"[loadtest] heavy report finished: {row_count} rows in {report_latency:.2f}ms")
+    print(f"\n[loadtest] heavy report loop: {report_result.get('count', 0)} runs, "
+          f"last {report_result.get('rows', 0)} rows, "
+          f"mean {report_result.get('mean_ms', 0.0):.2f}ms")
 
-    print("\n=== Latency summary (app-style queries) ===")
-    summary("BEFORE report", before)
-    summary("DURING  report", during)
-
-    if before and during:
-        before_mean = statistics.mean(before)
-        during_mean = statistics.mean(during)
-        delta = during_mean - before_mean
-        print(f"\nDelta: mean latency changed by {delta:+.2f}ms "
-              f"({delta/before_mean*100:+.1f}%)")
-        if during_mean > before_mean:
-            print("RESULT: app latency increased while the report ran "
-                  "(expected -- HTAP contention).")
-        else:
-            print("RESULT: no measurable latency increase (system under light load).")
+    summarize("BEFORE report", before_latencies, 60)
+    summarize("DURING report", during_latencies, 60)
 
     conn.close()
-    print("[loadtest] done")
+    print("\n[loadtest] done")
 
 
 if __name__ == "__main__":
