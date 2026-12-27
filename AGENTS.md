@@ -9,6 +9,13 @@ Working agreement for AI agents in this repository. Read docs/context.md first.
 
 One phase per session, one commit per phase, on dev or another non-main branch.
 
+After each phase completes, keep the following docs fresh:
+- docs/context.md — project status, completed/remaining phases, stack, working rules
+- docs/history.md — phase log (append completed phase; mark remaining)
+- docs/infra-log.md — compose structure, pinned images, volumes, healthchecks, verification commands
+- docs/map.md — task → files index and phase status
+- docs/phaseN.md — what/how-to-run/verify/5 questions for the just-completed phase
+
 ## Find files, don't explore
 
 - docs/map.md is the task → files index. Use it before any glob.
@@ -25,4 +32,7 @@ One phase per session, one commit per phase, on dev or another non-main branch.
 | Task | Read |
 | --- | --- |
 | Status, commands, decisions | docs/context.md |
-| Which file? | docs/map.md |
+| Phase log (completed / remaining) | docs/history.md |
+| Compose structure, images, volumes, healthchecks | docs/infra-log.md |
+| Which file? / task → files index | docs/map.md |
+| Phase build/run/verify/5 questions | docs/phaseN.md |

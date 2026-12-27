@@ -1,1 +1,51 @@
 # File map
+
+## Task → files index
+
+| Task | Files |
+|---|---|
+| Phase 1 Foundations — Postgres OLTP | `generator/sql/01-schema.sql`, `docker-compose.yml` (postgres service) |
+| Phase 1 Foundations — generator | `generator/main.py`, `generator/Dockerfile`, `generator/requirements.txt` |
+| Phase 1 Foundations — load test | `loadtest/loadtest.py`, `loadtest/Dockerfile`, `loadtest/requirements.txt` |
+| Phase 1 Foundations — docs | `docs/phase1.md`, `docs/lessons/01-foundations.md` |
+| Phase 2 Modeling — DuckDB star schema | `tools/duckdb/run_star_schema.py`, `tools/duckdb/Dockerfile`, `tools/duckdb/requirements.txt` |
+| Phase 2 Modeling — docs | `docs/phase2.md`, `docs/lessons/02-modeling.md` (untracked), `README.md` |
+| Repo skeleton — compose, profiles, services | `docker-compose.yml` |
+| Repo skeleton — config | `.env.example`, `.env` (gitignored), `.gitignore` |
+| Repo skeleton — targets | `Makefile` |
+| Repo skeleton — overview + diagram | `README.md` |
+| Repo docs — context | `docs/context.md` |
+| Repo docs — phase log | `docs/history.md` |
+| Repo docs — infrastructure log | `docs/infra-log.md` |
+| Repo docs — file map | `docs/map.md` |
+
+## Directory layout
+```
+shopstream/
+  docker-compose.yml      all services, Compose profiles phase1..phase8
+  .env.example            committed config template (no secrets committed)
+  .env                    local secrets (gitignored)
+  Makefile                make up-phaseN / down / logs / reset
+  README.md               this file + architecture diagram
+  docs/
+    context.md            project status, stack, working rules
+    history.md            phase log (completed / remaining)
+    infra-log.md          compose structure, images, volumes, verification
+    map.md                task → files index
+    phase1.md             phase 1 build/run/verify/5 questions
+    lessons/              per-phase lessons learned
+  generator/              phase 1: schema + continuous order generator
+  loadtest/               phase 1: HTAP load-test script
+  airflow/dags/           phases 3, 7 (not implemented)
+  dbt/                    phases 3, 7 (not implemented)
+  spark/jobs/             phases 4, 6 (not implemented)
+  streaming/consumer/     phase 5 (not implemented)
+  quality/ge/             phase 7 (not implemented)
+  superset/               phase 8 (not implemented)
+  tools/duckdb/           phases 2, 8: DuckDB star schema builder
+```
+
+## Phases status
+- phase1: complete (docs/phase1.md present)
+- phase2: complete (implementation in tools/duckdb; docs/phase2.md present)
+- phase3–phase8: not started (directories referenced in compose/README but empty)
