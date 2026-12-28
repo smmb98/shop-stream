@@ -23,8 +23,10 @@ warehouse volume mounted at /warehouse):
 """
 
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime
 from importlib.util import spec_from_file_location, module_from_spec
@@ -134,17 +136,17 @@ def run_pair(mod, fake, run_label):
     return count, mark
 
 
-def dbt_run_test():
+def dbt_run_test(profiles_dir="/dbt"):
     dbt_env = dict(os.environ)
-    for cmd in (["dbt", "run", "--project-dir", "/dbt", "--profiles-dir", "/dbt"],
-                ["dbt", "test", "--project-dir", "/dbt", "--profiles-dir", "/dbt"]):
+    for cmd in (["dbt", "run", "--project-dir", "/dbt", "--profiles-dir", profiles_dir],
+                ["dbt", "test", "--project-dir", "/dbt", "--profiles-dir", profiles_dir]):
         result = subprocess.run(cmd, cwd="/dbt", env=dbt_env,
                                 capture_output=True, text=True)
         print(result.stdout)
         print(result.stderr, file=sys.stderr)
         assert result.returncode == 0, f"{cmd[0]} {cmd[1]} failed (exit {result.returncode})"
     test_out = subprocess.run(
-        ["dbt", "test", "--project-dir", "/dbt", "--profiles-dir", "/dbt"],
+        ["dbt", "test", "--project-dir", "/dbt", "--profiles-dir", profiles_dir],
         cwd="/dbt", env=dbt_env, capture_output=True, text=True).stdout
     assert "PASS=7" in test_out, f"expected PASS=7, got:\n{test_out}"
     print("[verify] dbt run OK; dbt test PASS=7")
@@ -161,40 +163,63 @@ def main():
     pg.close()
     print(f"[verify] Postgres orders total: {total_orders}")
 
+    # Use a temporary copy of the warehouse so verify_phase3.py can never move
+    # the real warehouse's watermark or alter its tables. The real warehouse
+    # file is copied verbatim, all extract/stage/dbt work happens against the
+    # copy, and the copy is deleted when this process exits.
+    tmp_dir = tempfile.mkdtemp(prefix="verify_phase3_")
+    tmp_warehouse = os.path.join(tmp_dir, "shopstream.duckdb")
+    shutil.copy2(WAREHOUSE_PATH, tmp_warehouse)
+    # Temp profiles.yml so dbt also targets the temp warehouse, not the real one.
+    tmp_profiles = os.path.join(tmp_dir, "profiles.yml")
+    with open(tmp_profiles, "w") as f:
+        f.write("shopstream:\n  target: dev\n  outputs:\n    dev:\n      type: duckdb\n"
+                f"      path: {tmp_warehouse}\n      threads: 1\n")
+    print(f"[verify] working on temp warehouse copy: {tmp_warehouse}")
+
+    # Point both the verify script and the loaded DAG module at the temp copy.
+    global WAREHOUSE_PATH
+    WAREHOUSE_PATH = tmp_warehouse
+
     mod = load_dag_module()
     mod.MINIO_USER = "minioadmin"
     mod.MINIO_PASSWORD = "minioadmin"
+    mod.WAREHOUSE_PATH = tmp_warehouse
     fake = FakeMinio()
 
-    warehouse = duckdb.connect(database=WAREHOUSE_PATH)
     try:
-        reset_watermark(warehouse)
+        warehouse = duckdb.connect(database=WAREHOUSE_PATH)
+        try:
+            reset_watermark(warehouse)
+        finally:
+            warehouse.close()
+
+        # Run 1: extract the batch, stage it (upsert).
+        count1, mark1 = run_pair(mod, fake, "run1")
+        assert count1 > 0, "run1 loaded no rows"
+
+        # Run 2: re-extract the SAME batch (reset watermark) and stage again.
+        # Upsert by order_id must keep row count flat (not doubled) and advance
+        # the watermark to the same value only after the load succeeded.
+        warehouse = duckdb.connect(database=WAREHOUSE_PATH)
+        try:
+            reset_watermark(warehouse)
+        finally:
+            warehouse.close()
+        count2, mark2 = run_pair(mod, fake, "run2")
+        assert count2 == count1, f"run2 count {count2} != run1 count {count1} (upsert deduped?)"
+        assert mark1 == mark2, f"watermark changed across runs: {mark1} -> {mark2}"
+
+        print(f"[verify] upsert proof: two runs both loaded {count1} rows (not {count1*2}), "
+              f"watermark stable at {mark1} (advanced only after load)")
+
+        # dbt run + test on the accumulated staging_orders.
+        dbt_run_test(profiles_dir=tmp_dir)
+        print("[verify] PHASE 3 REQUIREMENTS 1-4 PROVED (run twice, upsert flat, "
+              "watermark after load)")
     finally:
-        warehouse.close()
-
-    # Run 1: extract the batch, stage it (upsert).
-    count1, mark1 = run_pair(mod, fake, "run1")
-    assert count1 > 0, "run1 loaded no rows"
-
-    # Run 2: re-extract the SAME batch (reset watermark) and stage again.
-    # Upsert by order_id must keep row count flat (not doubled) and advance
-    # the watermark to the same value only after the load succeeded.
-    warehouse = duckdb.connect(database=WAREHOUSE_PATH)
-    try:
-        reset_watermark(warehouse)
-    finally:
-        warehouse.close()
-    count2, mark2 = run_pair(mod, fake, "run2")
-    assert count2 == count1, f"run2 count {count2} != run1 count {count1} (upsert deduped?)"
-    assert mark1 == mark2, f"watermark changed across runs: {mark1} -> {mark2}"
-
-    print(f"[verify] upsert proof: two runs both loaded {count1} rows (not {count1*2}), "
-          f"watermark stable at {mark1} (advanced only after load)")
-
-    # dbt run + test on the accumulated staging_orders.
-    dbt_run_test()
-    print("[verify] PHASE 3 REQUIREMENTS 1-4 PROVED (run twice, upsert flat, "
-          "watermark after load)")
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        print(f"[verify] cleaned up temp warehouse copy: {tmp_dir}")
 
 
 if __name__ == "__main__":

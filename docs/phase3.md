@@ -143,7 +143,36 @@ confirmed to preserve Phase 3's tables
 (`etl_watermark`, `staging_orders`, `stg_orders`, `fct_order_revenue`) and the
 watermark before replacing the warehouse file.
 
-## 5 questions you should be able to answer about Phase 3
+## Backfill incident (2026-12-28)
+
+After the two verified DAG runs, a comparison found `staging_orders` (585,425
+rows) far behind Postgres `orders` (3,145,050 rows). The missing ~2.5M orders
+were **not** created after Run 2 — they already existed in Postgres before
+Run 1, but were never extracted.
+
+**Root cause:** `verify_phase3.py` (line 43) hard-codes
+`WATERMARK_RESET = "2026-12-27 16:00:00+00"` and calls `reset_watermark()` which
+writes that value directly into the **real** DuckDB warehouse's `etl_watermark`
+table. If `verify_phase3.py` ran before the real Airflow DAG, it left the
+watermark at `2026-12-27 16:00:00+00`. The DAG's `extract` task queries
+`SELECT ... FROM orders WHERE updated_at > watermark`, so every order with
+`updated_at <= 2026-12-27 16:00:00+00` was silently skipped on Run 1 and Run 2.
+Only orders created after that cutoff were ever extracted (572,345 + 13,080 =
+585,425). The ~2.5M older orders sat in Postgres untouched.
+
+**Fix applied:** deleted the watermark row (set it to `NULL`), which makes
+`extract_orders` use its `watermark is None` branch and do a full-table scan
+of all 3,145,050 orders. The DAG ran extract → stage → dbt run → dbt test
+successfully; `staging_orders` now = 3,145,050 (matches Postgres exactly).
+
+**Key lesson:** the first run of an incremental pipeline must load *all*
+history (watermark = `NULL` / no watermark row). Later runs load only changes
+(`updated_at > watermark`). A pre-set watermark from a test or prior run
+silently drops historical data.
+
+**Prevention:** `verify_phase3.py` now copies the warehouse to a temp file and
+runs all extract/stage/dbt work against the copy. The real warehouse's
+watermark is never modified by the verification script.
 
 1. **Why does the DAG store a watermark in DuckDB?**
    So each run extracts only orders newer than `max(updated_at)` from the
