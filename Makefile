@@ -1,11 +1,14 @@
 # ShopStream make targets.
 #
-# Usage:
-#   make up-phase1   # start phase 1 services (detached)
-#   make up-phaseN   # start phase N services (detached)
-#   make logs <svc>  # stream logs for a service
-#   make down        # stop and remove all containers + volumes
-#   make reset       # alias for make down (clean slate)
+# NOTE: Make is not required — use docker compose directly instead:
+#
+#   docker compose --profile phaseN up -d    # start phase N services (detached)
+#   docker compose down -v --remove-orphans  # stop and remove all containers + volumes
+#   docker compose logs -f <svc>             # stream logs for a service
+#   docker compose down -v                   # clean slate (wipes volumes)
+#
+# These make targets are thin wrappers around the same docker compose commands
+# and are retained for environments where GNU make is available.
 
 COMPOSE ?= docker compose
 

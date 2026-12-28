@@ -41,11 +41,11 @@ needed for a phase start. Single-phase usage stays well under 12 GB RAM.
 - redpanda: `rpk cluster health`
 - Dependent services use `depends_on: condition: service_healthy`.
 
-## Makefile targets
-- make up-phaseN — `docker compose --profile phaseN up -d`
-- make down — `docker compose down -v --remove-orphans`
-- make logs <svc> — `docker compose logs -f <svc>`
-- make reset — alias for down
+## No Makefile required (all via docker compose)
+- `docker compose --profile phaseN up -d` — start services for phase N (detached)
+- `docker compose down -v --remove-orphans` — stop and remove all containers + volumes
+- `docker compose logs -f <svc>` — stream logs for a service
+- `docker compose down -v` — alias-style clean slate (wipes volumes)
 
 ## Config
 - .env.example committed (template, no secrets); .env gitignored.
@@ -57,10 +57,10 @@ needed for a phase start. Single-phase usage stays well under 12 GB RAM.
 Commands run:
 ```
 cp .env.example .env
-make up-phase1
-make logs generator
+docker compose --profile phase1 up -d
+docker compose --profile phase1 logs -f generator
 docker compose --profile phase1 run --rm loadtest
-make down -v
+docker compose --profile phase1 down -v
 ```
 - `postgres` reached healthy (pg_isready); generator connected and inserted
   orders each cycle; status sweeps bumped `updated_at` on non-terminal orders.
@@ -69,32 +69,46 @@ make down -v
   followed by per-query-type p50/p95/mean/RPS and the report run count/mean
   latency. Throughput fell during the report (HTAP contention), confirming
   phase-1 acceptance criteria.
-- `make down -v` removed containers and the pgdata volume (clean slate).
+- `docker compose --profile phase1 down -v` removed containers and the pgdata volume (clean slate).
 
-## Phase 3 verification (run 2026-12-27)
+## Phase 3 verification (run 2026-12-28)
 
-MinIO's pinned image could not be pulled in this environment, so the
-orchestration transform logic was validated offline against the running
-Postgres container (`shop-stream-postgres-1`, 2.59M orders) and the shared
-DuckDB warehouse, using the airflow image built from `./airflow/Dockerfile`:
+`docker compose --profile phase3 up -d` was run end-to-end with real Airflow (postgres + minio +
+airflow) and the DAG triggered twice with `python -m airflow dags trigger`.
+MinIO uses the pullable Chainguard image
+`cgr.dev/chainguard/minio@sha256:a983f12acfd924339915814eac52147034055aaf58d3f1374f1f51dd4a1bc8e9`
+(its healthcheck uses `mc admin info` since Chainguard ships `mc`, not
+`curl`). The generator (phase1) was left running so new orders arrive between
+runs. Against real Postgres (`shop-stream_pgdata` volume) and the real shared
+DuckDB warehouse (`shop-stream_warehouse` volume):
 
 ```
-docker run --rm -e PGHOST=host.docker.internal -e PGUSER=shopstream \
-  -e PGPASSWORD=shopstream -e PGDATABASE=oltp \
-  -e WAREHOUSE_PATH=/warehouse/shopstream.duckdb -e DBT_DIR=/dbt \
-  -e RESET_WATERMARK=1 \
-  -v shop-stream_warehouse:/warehouse \
-  -v C:/Users/Mohibullah/Documents/GitHub/shop-stream/dbt:/dbt \
-  -v C:/Users/Mohibullah/AppData/Local/Temp/kilo/verify_phase3.py:/tmp/verify_phase3.py \
-  shopstream/airflow:phase3 python /tmp/verify_phase3.py
+# start phase 1+3 (postgres, generator, minio, airflow)
+docker compose --profile phase1 --profile phase3 up -d
+
+# wait for airflow scheduler healthy, then trigger run 1
+docker compose --profile phase3 exec -T airflow \
+  python -m airflow dags trigger shopstream_orders_pipeline
+
+# trigger run 2 after the generator adds new orders
+docker compose --profile phase3 exec -T airflow \
+  python -m airflow dags trigger shopstream_orders_pipeline
 ```
 
-- Extract: 454,065 orders since watermark `2026-12-27 16:00:00+00` → Parquet,
-  watermark advanced to `2026-12-27 16:37:01.449352+00`.
-- Stage: `staging_orders` = 454,065 rows in DuckDB.
-- `dbt run`: 2 table models (`stg_orders`, `fct_order_revenue`) OK.
-- `dbt test`: PASS=7, WARN=0, ERROR=0, SKIP=0, TOTAL=2.
+Result:
 
-The MinIO `extract → load → stage` hop is exercised identically by the DAG;
-only the MinIO network hop was skipped offline. Full `make up-phase3` end-to-end
-(run `airflow dags trigger`) is pending MinIO image availability.
+- Run 1: extract wrote Parquet object
+  `orders/dt=20261228/orders_manual__2026-12-28T20:08:37+00:00.parquet`,
+  staged → `staging_orders` = 572,345 rows, watermark →
+  `2026-12-28 20:08:37.048404+00`. `dbt run` + `dbt test` PASS=7.
+- Run 2: wrote Parquet object
+  `orders/dt=20261228/orders_manual__2026-12-28T20:11:36+00:00.parquet`,
+  staged → `staging_orders` = **585,425 rows (increased, not duplicated)**,
+  watermark → `2026-12-28 20:11:40.933028+00`. Earlier Parquet object from run
+  1 preserved (run id in object name). `dbt run` + `dbt test` PASS=7.
+
+The pgdata and warehouse volumes were NOT removed (they persist across
+phases). Phase 2's rebuild (`tools/duckdb/run_star_schema.py`) was also
+re-run and confirmed to preserve Phase 3's tables
+(`etl_watermark`, `staging_orders`, `stg_orders`, `fct_order_revenue`) and the
+watermark before replacing the warehouse file.

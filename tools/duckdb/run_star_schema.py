@@ -54,6 +54,12 @@ PGDATABASE = os.getenv("PGDATABASE", "oltp")
 WAREHOUSE_PATH = os.getenv("WAREHOUSE_PATH", "/warehouse/shopstream.duckdb")
 BUILD_PATH = WAREHOUSE_PATH + ".build"
 
+# Tables owned by Phase 3 that share the same DuckDB file. Phase 2 rebuilds
+# the whole warehouse file (os.replace), so these must be copied into the new
+# build file before it replaces the old one, or Phase 3's watermark and
+# staging data are silently destroyed.
+PHASE3_TABLES = ["etl_watermark", "staging_orders", "stg_orders", "fct_order_revenue"]
+
 # One SQL statement per table. "src" is the attached Postgres database.
 TABLES = {
     "dim_date": """
@@ -169,6 +175,32 @@ def verify_row_counts(con):
         print(f"[phase2] {table}: {count} rows")
 
 
+def preserve_phase3_tables(con):
+    """Copy Phase 3's tables (watermark, staging, dbt models) from the old
+    warehouse into the new build file so a Phase 2 rebuild never wipes them.
+    Phase 2 owns the star schema; Phase 3 owns these tables and both share
+    the same DuckDB file."""
+    if not os.path.exists(WAREHOUSE_PATH):
+        return
+    con.execute(f"ATTACH '{WAREHOUSE_PATH}' AS old_wh (READ_ONLY)")
+    try:
+        for name in PHASE3_TABLES:
+            exists = con.execute(
+                "SELECT count(*) FROM information_schema.tables "
+                "WHERE table_catalog = 'old_wh' AND table_name = ?",
+                [name],
+            ).fetchone()[0]
+            if not exists:
+                continue
+            con.execute(
+                f"CREATE TABLE IF NOT EXISTS {name} AS "
+                f"SELECT * FROM old_wh.main.{name}"
+            )
+            print(f"[phase2] preserved Phase 3 table {name}", flush=True)
+    finally:
+        con.execute("DETACH old_wh")
+
+
 def main():
     print("[phase2] starting DuckDB star schema build", flush=True)
 
@@ -192,7 +224,13 @@ def main():
 
     con.close()
 
-    # Publish: replace the old warehouse only after everything succeeded.
+    # Publish: keep Phase 3's tables and watermark, then replace the warehouse
+    # only after everything succeeded.
+    publish = duckdb.connect(database=BUILD_PATH)
+    try:
+        preserve_phase3_tables(publish)
+    finally:
+        publish.close()
     remove_if_exists(WAREHOUSE_PATH + ".wal")
     os.replace(BUILD_PATH, WAREHOUSE_PATH)
     print("\n[phase2] done. Warehouse written to", WAREHOUSE_PATH)

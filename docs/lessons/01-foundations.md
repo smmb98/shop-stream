@@ -178,18 +178,18 @@ Load test output: latency and throughput before / during report
 cp .env.example .env
 
 # 2. Start only Phase 1 services (postgres, generator, loadtest)
-make up-phase1
+docker compose --profile phase1 up -d
 
 # 3. Watch the generator insert orders
-make logs generator
+docker compose --profile phase1 logs -f generator
 
 # 4. Run the load test (prints before/during latency)
-make logs loadtest
+docker compose --profile phase1 logs -f loadtest
 # Same as: docker compose --profile phase1 run --rm loadtest
 
 # 5. Teardown and wipe all data (clean slate)
-make down -v
-# Same as: make reset
+docker compose --profile phase1 down -v
+# Same as: docker compose down -v --remove-orphans
 ```
 
 **What output to expect:**

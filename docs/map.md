@@ -10,8 +10,9 @@
 | Phase 1 Foundations — docs | `docs/phase1.md`, `docs/lessons/01-foundations.md` |
 | Phase 2 Modeling — DuckDB star schema | `tools/duckdb/run_star_schema.py`, `tools/duckdb/Dockerfile`, `tools/duckdb/requirements.txt` |
 | Phase 2 Modeling — docs | `docs/phase2.md`, `docs/lessons/02-modeling.md` (untracked), `README.md` |
-| Phase 3 Orchestration — Airflow DAG | `airflow/Dockerfile`, `airflow/requirements.txt`,
-  `airflow/dags/shopstream_orders.py`, `docker-compose.yml` (airflow service) |
+| Phase 3 Orchestration — Airflow DAG | `airflow/Dockerfile`,
+  `airflow/dags/shopstream_orders.py`, `tools/verify_phase3.py`,
+  `docker-compose.yml` (airflow service) |
 | Phase 3 Orchestration — dbt | `dbt/dbt_project.yml`, `dbt/profiles.yml`,
   `dbt/models/staging/stg_orders.sql`, `dbt/models/staging/sources.yml`,
   `dbt/models/staging/schema.yml`, `dbt/models/marts/fct_order_revenue.sql` |
@@ -30,7 +31,7 @@ shopstream/
   docker-compose.yml      all services, Compose profiles phase1..phase8
   .env.example            committed config template (no secrets committed)
   .env                    local secrets (gitignored)
-  Makefile                make up-phaseN / down / logs / reset
+  Makefile                (optional convenience; no make required — use `docker compose --profile phaseN up -d`, `docker compose down -v`, `docker compose logs -f <svc>`)
   README.md               this file + architecture diagram
   docs/
     context.md            project status, stack, working rules

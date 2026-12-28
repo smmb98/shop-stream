@@ -24,7 +24,7 @@ project across 8 phases.
 shopstream/
   docker-compose.yml      all services, Compose profiles phase1..phase8
   .env.example            committed config template (no secrets committed)
-  Makefile                make up-phaseN / down / logs / reset
+  Makefile                optional convenience (no make required — use `docker compose --profile phaseN up -d`, `docker compose down -v`, `docker compose logs -f <svc>`)
   README.md               this file + architecture diagram
   docs/
     phaseN.md             per-phase build/run/verify/5-questions
@@ -203,16 +203,9 @@ docker compose --profile phaseN run --rm <service>   # run a one-shot job
 docker compose --profile phaseN down -v    # teardown + wipe volumes
 ```
 
-### Optional Makefile convenience
+### Makefile (optional convenience)
 
-If GNU `make` is installed, these are shortcuts for the same commands:
-
-```bash
-make up-phase1      # == docker compose --profile phase1 up -d
-make logs generator # == docker compose --profile phase1 logs -f generator
-make down           # == docker compose down -v --remove-orphans
-make reset          # == make down
-```
+If GNU `make` is installed, these are shortcuts for the same docker compose commands. Make is not required — all commands above use `docker compose` directly.
 
 ## Verification per phase
 

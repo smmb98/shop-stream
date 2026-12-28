@@ -22,7 +22,7 @@ Working on `phase3-orchestration`. Phases 1–2 are committed on `phase1-foundat
 ## Stack (pinned, no :latest, free & open-source only)
 - Postgres 15.4 (OLTP source)
 - Python 3.11-slim + psycopg2-binary==2.9.9 + faker==21.0.0 (generators)
-- MinIO RELEASE.2023-08-16T22-34-06Z (S3-compatible lake)
+- MinIO cgr.dev/chainguard/minio@sha256:a983f12acfd924339915814eac52147034055aaf58d3f1374f1f51dd4a1bc8e9 (S3-compatible lake)
 - DuckDB 1.0.0 (warehouse)
 - Airflow 2.7.3 (LocalExecutor)
 - bitnami/spark 3.5.1 (PySpark)
@@ -36,7 +36,7 @@ Working on `phase3-orchestration`. Phases 1–2 are committed on `phase1-foundat
 3. Pin every image tag and package version.
 4. Config via .env with committed .env.example; no secrets in git.
 5. Healthchecks + depends_on condition: service_healthy.
-6. Makefile: make up-phaseN / down / logs / reset.
+6. No Makefile required: `docker compose --profile phaseN up -d` / `docker compose down -v` / `docker compose logs -f <svc>`.
 7. docs/phaseN.md per phase: what, how to run, how to verify, 5 questions.
 8. Root README kept updated with architecture diagram.
 9. After building, run it and verify; report commands and output.

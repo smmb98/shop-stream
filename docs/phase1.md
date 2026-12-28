@@ -37,18 +37,18 @@ Files added:
 cp .env.example .env
 
 # 2. Start Phase 1 only (postgres, generator, loadtest)
-make up-phase1
+docker compose --profile phase1 up -d
 
 # 3. Watch the generator insert orders and update statuses
-make logs generator
+docker compose --profile phase1 logs -f generator
 
 # 4. Run the load test (prints before/during latency)
-make logs loadtest
+docker compose --profile phase1 logs -f loadtest
 # or: docker compose --profile phase1 run --rm loadtest
 
 # 5. Teardown + wipe all volumes (clean slate)
-make down
-# alias: make reset
+docker compose --profile phase1 down
+# alias: docker compose down -v --remove-orphans
 ```
 
 Startup order is enforced by `depends_on: condition: service_healthy` on
@@ -56,7 +56,7 @@ Startup order is enforced by `depends_on: condition: service_healthy` on
 
 ## How to verify it
 
-Run these commands after `make up-phase1` (all use `localhost:5432`):
+Run these commands after `docker compose --profile phase1 up -d` (all use `localhost:5432`):
 
 ```bash
 # A. Schema loaded & seed data present
@@ -79,7 +79,7 @@ docker compose --profile phase1 ps
 # All three should show "healthy" or "Exit 0" (loadtest runs once and exits).
 
 # F. Clean slate
-make down -v   # removes containers and volumes (pgdata wiped)
+docker compose --profile phase1 down -v   # removes containers and volumes (pgdata wiped)
 ```
 
 ## 5 questions you should be able to answer about Phase 1
@@ -106,9 +106,9 @@ make down -v   # removes containers and volumes (pgdata wiped)
    and aggregate columns). Separating them keeps OLTP writes cheap while the
    report still has useful access paths.
 
-5. **What happens to all generated data after `make down -v`?**
+5. **What happens to all generated data after `docker compose down -v`?**
    It is wiped: `down -v` removes the `pgdata` volume, so Postgres data is
-   lost. Run `make up-phase1` again to start from a clean seed.
+   lost. Run `docker compose --profile phase1 up -d` again to start from a clean seed.
 
 ## Verification notes
 

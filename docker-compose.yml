@@ -66,7 +66,7 @@ services:
   # MinIO — S3-compatible lake (phases 3, 4, 5, 6, 7)
   ###############################################################################
   minio:
-    image: minio/minio:RELEASE.2023-08-16T22-34-06Z
+    image: cgr.dev/chainguard/minio@sha256:a983f12acfd924339915814eac52147034055aaf58d3f1374f1f51dd4a1bc8e9
     profiles: [phase3, phase4, phase5, phase6, phase7]
     command: server /data --console-address ":9001"
     environment:
@@ -78,7 +78,10 @@ services:
     volumes:
       - miniodata:/data
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      # Chainguard minio ships `mc`, not `curl`/`wget`; use mc admin info to
+      # prove the S3 API is answering (entrypoint is /usr/bin/minio, so the
+      # `command` below runs `minio server /data ...`).
+      test: ["CMD-SHELL", "mc alias set minio http://localhost:9000 ${MINIO_ROOT_USER} ${MINIO_ROOT_PASSWORD} >/dev/null 2>&1 && mc admin info minio >/dev/null 2>&1"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -105,12 +108,10 @@ services:
     profiles: [phase3, phase7]
     user: root
     entrypoint: ["bash", "-c"]
-    command: >
-      airflow db migrate &&
-      exec airflow scheduler
+    command: ["python -m airflow db migrate && exec python -m airflow scheduler"]
     environment:
-      AIRFLOW__CORE__EXECUTOR: LocalExecutor
-      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: sqlite:////airflow/airflow.db
+      AIRFLOW__CORE__EXECUTOR: SequentialExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: sqlite:////opt/airflow/airflow.db
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
       PGHOST: postgres
@@ -122,6 +123,10 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
       WAREHOUSE_PATH: ${WAREHOUSE_PATH}
+      # Airflow is installed into the airflow user's site-packages
+      # (/home/airflow/.local). The container runs as root, so root's python
+      # needs PYTHONPATH to import the airflow package.
+      PYTHONPATH: /home/airflow/.local/lib/python3.8/site-packages
     volumes:
       - ./airflow/dags:/opt/airflow/dags:ro
       - ./dbt:/dbt:rw

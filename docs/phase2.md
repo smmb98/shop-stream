@@ -47,15 +47,15 @@ dimension keys remain stable even if source keys change.
 cp .env.example .env
 
 # 2. Start Phase 2 only (postgres + duckdb)
-make up-phase2
+docker compose --profile phase2 up -d
 
 # 3. Watch the star schema build + report (exits when done)
 docker compose --profile phase2 logs -f duckdb
 # or: docker compose --profile phase2 run --rm duckdb
 
 # 4. Teardown + wipe volumes (clean slate)
-make down -v
-# alias: make reset
+docker compose down -v
+# alias: docker compose down -v --remove-orphans
 ```
 
 Startup order: `duckdb` has no `depends_on` in compose because the Python
@@ -64,7 +64,7 @@ script itself retries until Postgres is ready (`connect_postgres` loop). The
 
 ## How to verify it
 
-Run these after `make up-phase2`:
+Run these after `docker compose --profile phase2 up -d`:
 
 ```bash
 # A. Star schema tables exist and have rows
